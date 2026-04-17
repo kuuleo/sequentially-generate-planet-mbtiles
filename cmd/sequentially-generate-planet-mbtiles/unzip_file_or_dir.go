@@ -4,7 +4,6 @@ import (
 	"archive/zip"
 	"fmt"
 	"io"
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -72,23 +71,4 @@ func unzipFile(f *zip.File, destination string) error {
 		return err
 	}
 	return nil
-}
-
-type unzipInformation struct {
-	srcPath  string
-	destPath string
-}
-
-var unzipInfo = []unzipInformation{
-	{srcPath: filepath.Join(pth.workingDir, "water-polygons-split-4326.zip"), destPath: pth.coastlineDir},
-	{srcPath: filepath.Join(pth.workingDir, "ne_10m_urban_areas.zip"), destPath: pth.landCoverUrbanDepth},
-	{srcPath: filepath.Join(pth.workingDir, "ne_10m_antarctic_ice_shelves_polys.zip"), destPath: pth.landCoverIceShelvesDepth},
-	{srcPath: filepath.Join(pth.workingDir, "ne_10m_glaciated_areas.zip"), destPath: pth.landCoverGlaciatedDepth},
-}
-
-func main() {
-	err := unzipSource("ne_10m_antarctic_ice_shelves_polys.zip", "landcover")
-	if err != nil {
-		log.Fatal(err)
-	}
 }

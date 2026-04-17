@@ -3,8 +3,6 @@ package sequentiallygenerateplanetmbtiles
 import (
 	"path/filepath"
 	"strings"
-
-	"github.com/lambdajack/lj_go/pkg/lj_archive"
 )
 
 type unzipInformation struct {
@@ -13,7 +11,7 @@ type unzipInformation struct {
 }
 
 func unzipSourceData() {
-	var unzipInfo = []unzipInformation{
+	unzipInfo := []unzipInformation{
 		{srcPath: filepath.Join(pth.workingDir, "water-polygons-split-4326.zip"), destPath: pth.coastlineDir},
 		{srcPath: filepath.Join(pth.workingDir, "ne_10m_urban_areas.zip"), destPath: pth.landCoverUrbanDepth},
 		{srcPath: filepath.Join(pth.workingDir, "ne_10m_antarctic_ice_shelves_polys.zip"), destPath: pth.landCoverIceShelvesDepth},
@@ -30,6 +28,7 @@ func unzipSourceData() {
 		}
 
 		lg.rep.Println("unzipping", info.srcPath)
-		lj_archive.Unzip(info.srcPath, info.destPath)
+		// lj_archive.Unzip(info.srcPath, info.destPath)
+		unzipSource(info.srcPath, info.destPath)
 	}
 }

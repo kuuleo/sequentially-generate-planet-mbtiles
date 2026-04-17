@@ -58,7 +58,6 @@ func (c *Container) Build() error {
 }
 
 func (c *Container) Execute(command []string) error {
-
 	if !c.Built {
 		err := c.Build()
 		if err != nil {
@@ -85,7 +84,6 @@ func (c *Container) Execute(command []string) error {
 }
 
 func (c Container) Clean() error {
-
 	out, err := exec.Command("docker", "ps", "-q", "--filter", "name="+c.Name).Output()
 	if err != nil {
 		return err
@@ -100,7 +98,6 @@ func (c Container) Clean() error {
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
-
 		return err
 	}
 	cmd.Wait()
