@@ -13,9 +13,9 @@ type downloadInformation struct {
 }
 
 func downloadOsmData() {
-	var downloads = []downloadInformation{
+	downloads := []downloadInformation{
 		{
-			url:          "https://planet.openstreetmap.org/pbf/planet-latest.osm.pbf",
+			url:          "https://download.bbbike.org/osm/planet/planet-latest.osm.pbf",
 			destFileName: "planet-latest.osm.pbf",
 			destDir:      pth.pbfDir,
 		},
