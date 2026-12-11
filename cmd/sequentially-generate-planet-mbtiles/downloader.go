@@ -25,6 +25,15 @@ func downloadOsmData() {
 			destDir:      pth.workingDir,
 		},
 		{
+			// The coast itself, as lines. The water polygons above are
+			// shipped split into a grid, so stroking their boundaries
+			// draws that grid across open sea; a clipped line just stops
+			// where a clipped polygon gains an edge.
+			url:          "https://osmdata.openstreetmap.de/download/coastlines-split-4326.zip",
+			destFileName: "coastlines-split-4326.zip",
+			destDir:      pth.workingDir,
+		},
+		{
 			url:          "https://naciscdn.org/naturalearth/10m/cultural/ne_10m_urban_areas.zip",
 			destFileName: "ne_10m_urban_areas.zip",
 			destDir:      pth.workingDir,
