@@ -76,7 +76,7 @@ print(f"merged {len(layers)} vector_layers")
 	if out, err := exec.Command("python3", "-c", pyScript, src, dst).CombinedOutput(); err != nil {
 		rlg.Printf("could not merge vector_layers metadata: %v (%s)", err, strings.TrimSpace(string(out)))
 	} else {
-		plg.Printf("METADATA%s into planet.mbtiles", strings.TrimSpace(string(out)))
+		plg.Printf("METADATA: %s into planet.mbtiles", strings.TrimSpace(string(out)))
 	}
 
 	return filepath.Join(dst, "planet.mbtiles")
