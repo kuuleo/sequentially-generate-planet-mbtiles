@@ -184,21 +184,75 @@ func EntryPoint(df []byte) int {
 }
 
 func endMessage(out string) {
-	fmt.Println(`
-	 __________________________________________________
-	|                                                  |
-	|                Thank you for using               |
-	|     Sequentially Generate Planet Mbtiles!!       |
-	|__________________________________________________|
+	fmt.Printf(`
+   __________________________________________________
+  |                                                  |
+  |               DRIFTER MAP SERVER                 |
+  |             PLANET.MBTILES FORGED                |
+  |__________________________________________________|
 
-	
-Your carriage awaits you at: ` + out + "\n")
+PAYLOAD: %s
 
-	if !cfg.OutAsDir {
-		fmt.Printf("TRY: docker run --rm -it -v %s:/data -p 8080:80 maptiler/tileserver-gl\n\n", filepath.Dir(out))
-		fmt.Print("REMEMBER: To view the map with proper styles, you may need to set up a frontend with something like Maplibre or Leaflet.js using the correct style.json, rather than using the tileserver-gl's inbuilt 'Viewer'; although the viewer is great for checking that the mbtiles work and you got the area you were expecting.\n\n")
-	}
-	fmt.Print("We would love to make this process as easy and reliable as possible for everyone. If you have any feedback, suggestions, or bug reports please come over to https://github.com/kuuleo/sequentially-generate-planet-mbtiles and let us know.\n\n")
+[ 1. DEPLOY IT ]
+    cp <payload> /home/blip/tiles-serve/planet.mbtiles
+    docker restart martin
+
+[ 2. THE TILE SERVER ]
+Martin reads /home/blip/tiles-serve as /data, so adding a tileset needs no
+root: drop the .mbtiles in, add a line to the config, restart.
+
+    config:  ~/.config/martin/martin.config.yaml   (bind-mounted to /etc)
+    bounce:  docker restart martin
+    fresh:   docker run -d --name martin --restart unless-stopped \
+               -p 3000:3000 -v /home/blip/tiles-serve:/data \
+               ghcr.io/maplibre/martin
+
+Served at https://blip.im/<source-name> -- e.g. /planet, /roads, /graticule.
+A TileJSON of 0 layers means the metadata JSON is unparseable, not that the
+tiles are empty: tile-join writes a bare inf for infinite values and that
+is not valid JSON.
+
+[ 3. THE FRONTEND ]
+    /var/www/blip          repo github.com/kuuleo/www
+    blip/index.html        reads ?style=, falls back to blip/style.json
+    blip/sprite/           sprite.png + sprite.json, and @2x
+    blip/fonts/            PBF glyph ranges
+
+    live:  https://blip.im/
+    test:  https://blip.im/?style=style-coast-b
+
+[ 4. THE STYLE RULES LIVE IN TWO PLACES ]
+Which roads exist at a zoom, and what a shield is called, are decided in the
+LUA -- not the style. The style can only change how things look.
+
+    ~/.cache/sequentially-generate-planet-mbtiles/tilemaker/resources/
+        config-drifter.json    the -tc argument: layers, zooms, shapefiles
+        process-drifter.lua    the -tp argument: OSM tags -> layers
+
+[ 5. REBUILD FROM SCRATCH ]
+    cd /home/blip/drifter-map-server/map-repos/kuuleo/sequentially-generate-planet-mbtiles && \
+    rm -rf ./data/logs/* ./data/mbtiles/* ./data/out/* ./data/pbf/slices/* && \
+    ./bin/sequentially-generate-planet-mbtiles--unix-amd64-v3.1.0 \
+      -p ./data/pbf/britain-and-ireland-latest.osm.pbf \
+      -w ./data \
+      -tc "$HOME/.cache/sequentially-generate-planet-mbtiles/tilemaker/resources/config-drifter.json" \
+      -tp "$HOME/.cache/sequentially-generate-planet-mbtiles/tilemaker/resources/process-drifter.lua" && \
+    cp ./data/out/planet.mbtiles /home/blip/tiles-serve/planet.mbtiles && \
+    docker restart martin
+
+Source data lives in ./data/coastline (water_polygons.shp for ocean areas,
+lines.shp for the coast itself) and ./data/landcover. moveOcean flattens
+coastline/ before the build, so nested subfolders will not be found.
+
+[ 6. DIAGNOSTICS ]
+The HUD top-left prints the style file, zoom, centre, and every layer
+currently drawing with a feature count. Click any label or road to dump its
+layer, source-layer, class, network and sprite id.
+
+A hard refresh is part of reading it: a cached index.html reports on a style
+it is not drawing.
+
+`, out)
 }
 
 func cfgCompare(lgInitStr string) {
