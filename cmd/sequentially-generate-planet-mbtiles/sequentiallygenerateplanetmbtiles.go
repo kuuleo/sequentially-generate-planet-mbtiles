@@ -73,6 +73,11 @@ func EntryPoint(df []byte) int {
 
 		moveOcean()
 
+		// Rank the waterways before tilemaker runs, because the lua reads
+		// river-spans.lua as it processes ways. Non-fatal: without it the lua
+		// falls back to its default zoom, which is the old behaviour.
+		runLinework(installLinework())
+
 		c := make(chan os.Signal)
 		signal.Notify(c, os.Interrupt, syscall.SIGTERM)
 		go func() {
