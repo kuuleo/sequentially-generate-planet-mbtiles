@@ -123,7 +123,29 @@ JSON
       -c "$CACHE/export.json" -a id -f geojsonseq \
       -o "$CACHE/w.geojsonl" --overwrite
 
-  rm -f "$CACHE"/bucket-*.parquet
+  rm -rf "$CACHE"/bucket-*.parquet "$CACHE/parts"
+
+  # ONE PASS to partition, then one pass per bucket over its OWN partition.
+  #
+  # The first version filtered by hash inside each bucket's query, which meant
+  # 64 full scans of the input -- an hour for britain's 409 MB, and 64 x ~15 GB
+  # of reading for a planet extract. The bucketing was right; re-reading
+  # everything to find one 64th of it was not.
+  echo "        partitioning once"
+  $DUCKDB <<SQL
+INSTALL spatial; LOAD spatial;
+SET geometry_always_xy = true;
+SET memory_limit = '$MEMLIMIT';
+SET temp_directory = '$SPILL';
+SET preserve_insertion_order = false;
+
+COPY (
+  SELECT "@id" AS way_id, name, waterway AS class, ST_AsWKB(geom) AS wkb,
+         abs(hash(name)) % $BUCKETS AS b
+  FROM ST_Read('$CACHE/w.geojsonl')
+  WHERE name IS NOT NULL AND name <> ''
+) TO '$CACHE/parts' (FORMAT PARQUET, PARTITION_BY (b), OVERWRITE_OR_IGNORE);
+SQL
 
   # BUCKETING, and it preserves correctness rather than sampling.
   # GROUP BY name with list(geom) materialises every group before ST_LineMerge
@@ -144,11 +166,10 @@ SET memory_limit = '$MEMLIMIT';
 SET temp_directory = '$SPILL';
 SET preserve_insertion_order = false;
 
+-- Reads ONLY this bucket's partition, written in the single pass above.
 CREATE OR REPLACE TEMP TABLE w AS
-SELECT "@id" AS way_id, name, waterway AS class, geom
-FROM ST_Read('$CACHE/w.geojsonl')
-WHERE name IS NOT NULL AND name <> ''
-  AND abs(hash(name)) % $BUCKETS = $b;
+SELECT way_id, name, class, ST_GeomFromWKB(wkb) AS geom
+FROM read_parquet('$CACHE/parts/b=$b/*.parquet');
 
 -- Name groups the pieces; GEOMETRY decides what is one watercourse. Britain
 -- has 144 separate streams called "Mill Stream", and grouping by name alone
@@ -214,7 +235,7 @@ SET preserve_insertion_order = false;
 COPY (SELECT * FROM read_parquet('$CACHE/bucket-*.parquet'))
   TO '$NEG' (FORMAT PARQUET);
 SQL
-  rm -f "$CACHE"/bucket-*.parquet
+  rm -rf "$CACHE"/bucket-*.parquet "$CACHE/parts"
   # Older negatives are left alone, not deleted -- going back is free.
 fi
 
