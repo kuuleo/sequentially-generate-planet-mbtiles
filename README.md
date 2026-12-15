@@ -1,21 +1,74 @@
-# Sequentially Generate Planet Mbtiles
+# sequentially-generate-planet-mbtiles — the Drifter fork
 
-### _Sequentially generate and merge an entire planet.mbtiles vector tileset on low memory/power hardware for free._
+Slices a PBF into chunks, runs tilemaker on each, and tile-joins the results
+into one `planet.mbtiles`. Forked so the pipeline can carry our own tilemaker
+config and lua, and one extra stage of our own.
 
-![](https://img.shields.io/badge/go%20report-A+-brightgreen.svg?style=flat)
+Upstream: [lambdajack/sequentially-generate-planet-mbtiles](https://github.com/lambdajack/sequentially-generate-planet-mbtiles).
+Reasoning for everything below lives in
+[`kuuleo/drifter`](https://github.com/kuuleo/drifter) under `docs/tiles.md`.
 
-![](assets/sequentially-generate-planet-mbtiles-example.gif)
+## What we actually run
 
-## TL;DR give me planet vector tiles! (usage)
+```sh
+cd ~/drifter-map-server/map-repos/kuuleo/sequentially-generate-planet-mbtiles
+rm -rf ./data/logs/* ./data/mbtiles/* ./data/out/* ./data/pbf/slices/*
+./bin/sequentially-generate-planet-mbtiles--unix-amd64-v3.1.0 \
+  -p ./data/pbf/britain-and-ireland-latest.osm.pbf \
+  -w ./data \
+  -tc "$HOME/.cache/sequentially-generate-planet-mbtiles/tilemaker/resources/config-drifter.json" \
+  -tp "$HOME/.cache/sequentially-generate-planet-mbtiles/tilemaker/resources/process-drifter.lua"
+```
 
-1. Have [Docker](https://docs.docker.com/get-docker/) installed.
-2. Download the latest binary for your operating system from the [release page](https://github.com/lambdajack/sequentially-generate-planet-mbtiles/releases)
-3. ```bash
-   sudo ./sequentially-generate-planet-mbtiles--unix-amd64-v3.1.0
-   ```
-4. Rejoice! See acknowledgements below for people to thank.
+Britain and Ireland end to end: about 21 minutes. The output lands in
+`data/out/planet.mbtiles` and **nothing is deployed** — the live map keeps
+serving until you copy it across, and that copy is `cp` to a new name then
+`mv`, never `cp` over the live file.
 
-## Configuration
+## What this fork adds
+
+**`linework`** — a stage between `moveOcean()` and the slicing loop
+(`cmd/.../linework.go`). It measures how far each named waterway actually
+reaches and writes `river-spans.lua` into the tilemaker resources directory,
+which the lua reads while processing ways.
+
+It exists because tilemaker cannot do it: `Length()` is per OSM **way** and
+returns 0 for a relation, and a river is many ways — the Thames is 558 of
+them whose longest piece is 9.4km of a 378km river. Ranking by way puts the
+Thames below a 10km stream that happens to be a single way.
+
+Non-fatal by design. Without the table the lua falls back to a default zoom,
+which is the behaviour before the stage existed.
+
+Also: `coastlines-split-4326.zip` added to the downloader, and the merge log
+line fixed so `METADATA:` carries its separator.
+
+## Where our config lives
+
+```
+~/.cache/sequentially-generate-planet-mbtiles/
+  tilemaker/resources/config-drifter.json   layers, zoom ranges, sources
+  tilemaker/resources/process-drifter.lua   OSM tags -> layers, attributes
+  linework/                                 installed by this program
+  gdal/  osmium/  tippecanoe/               cloned by cloneRepos()
+```
+
+The program clones those into `~/.cache/` on every run and skips any that
+already exist.
+
+---
+
+
+## Upstream's documentation
+
+Everything above is ours. What follows is upstream's reference material,
+kept because it answers questions that would otherwise mean reading the Go:
+the full option list, the flags, and the hardware it needs.
+
+The sales copy, FAQ, serving advice and roadmap have been removed — we serve
+with martin, style with our own files, and upstream's roadmap is not ours to
+track. The original is one click away at the upstream link above.
+
 
 ### config.json
 
@@ -66,6 +119,7 @@ sudo ./sequentially-generate-planet-mbtiles--unix-amd64-v3.1.0 -c /path/to/confi
 
 **_skipDownload_** - Skips planet downloading - must be set with skip slicing or merge only. Note, this should not be used if you have your own pbf file you wish to slice. In that case, just supply a path to the file in the pbfFile option and the download will be skipped anyway.
 
+
 ### Flags
 
 **_All options in the config.json can be set with flags. Options unique to flags are:_**
@@ -80,25 +134,6 @@ sudo ./sequentially-generate-planet-mbtiles--unix-amd64-v3.1.0 -c /path/to/confi
 
 **_-t, --test_** - Will run the entire program on a much smaller dataset (morocco-latest.osm.pbf). The program will download the test data and generate a planet.mbtiles from it. This is useful for testing both the output and that your system meets the requirements. You cannot set any other flags in conjunction with this flag. if you wish to run your own custom test then please set a config.json file with your own smaller dataset and other options.
 
-## Why?
-
-There are some wonderful options out there for generating and serving your own map data and there are many reasons to want to do so. My reason, and the inspiration for this program was cost. It is expensive to use a paid tile server option after less users using it than you might think. The problem is, when trying to host your own, a lot of research has shown me that almost all solutions for self generating tiles for a map server require hugely expensive hardware to even complete (it's not uncommon to see requirements for 64 cores and 128 GB RAM!); indeed the largest I've seen wanted 150 GB of the stuff! (for generating the planet that is). If you want a small section of the world, then it is much easier, but I need the planet - so what to do? Generate smaller sections of the world, then combine them.
-
-That's where [sequentially-generate-planet-mbtiles](https://github.com/lambdajack/sequentially-generate-planet-mbtiles) comes in. It downloads the latest osm data (or uses your supplied pbf file), splits it into manageable chunks, generates mbtiles from those chunks and then stitches it all together.
-
-**_This program aims to be a simple set and forget, one liner which gives anyone - a way to get a full-featured and bang up to date set of vector tiles for the entire planet on small hardware._**
-
-It's also designed (work in progress) to be fail safe - meaning that if your hardware (or our software) does crash mid process, you have not lost all your data, and you are able to resume the work where the program left off.
-
-This also uses the openmaptiles mbtiles spec (by default but this can be changed), meaning that when accessing the served tiles you can easily use most of the open source styles available. See our included styles which we can target - you may wish to use those on your front end for a quick setup. More information on styles can be found below.
-
-## Considerations
-
-1. Hardware usage - this will consume effectively 100% CPU for up to a few days and will also do millions of read/writes from ssd/RAM/CPUcache. While modern hardware and vps' are perfectly capable of handling this, if you are using old hardware, beware that its remaining lifespan may be significantly reduced.
-2. Cost - related to the above, while this program and everything it uses is entirely free and open source - the person's/company's computer you're running it on might charge you electricity/load costs etc. Please check with your provider, how they handle fair use.
-3. Time - your hardware will be unable to do anything much other than run this program while it is running. This is in order to be efficient and is by design. If your hardware is hosting other production software or will be needed for other things in the next few days, be aware that it will perform suboptimally while this is running.
-4. Bandwidth - this will download the entire planet's worth of openstreetmap data directly from OSM. At the time of writing, this is approx. 64 GB. **Please note: ** the program will look for a `planet-latest.osm.pbf` file in the `data/pbf` folder. If this is already present, it will skip the download and use this file. If you already have the data you wish to generate mbtiles for, you can place it there to skip the download. This can be useful if you want historical data, or are generating the mbtiles on multiple computers.
-5. Data generation - in order to remain relatively fast on low spec hardware, this program systematically breaks up the OSM data into more manegable chunks before processing. Therefore, expect around 300 GB of storage to be used up on completion.
 
 ## Requirements
 
@@ -112,68 +147,11 @@ This also uses the openmaptiles mbtiles spec (by default but this can be changed
 
 1. Have [Docker](https://www.docker.com/) installed.
 
-# Serving mbtiles
-
-## Software
-
-We would recommend something like [tileserver-gl](https://github.com/maptiler/tileserver-gl) as a good place to start. Further reading can be found on the [openstreetmap wiki](https://wiki.openstreetmap.org/wiki/MBTiles).
-
-You can quickly serve using tileserver-gl (remember to mount the correct volume containing your planet.mbtiles):
-
-```bash
-docker run --rm -it -v $(pwd)/data/out:/data -p 8080:80 maptiler/tileserver-gl
-```
-
-## Styles
-
-The default output of `sequentially-generate-planet-mbtiles` looks to match with the open source tileserver-gl ['Basic'](https://github.com/lambdajack/sequentially-generate-planet-mbtiles/blob/master/configs/styles/sgpm-basic.json) style.
-
-When accessing your tileserver with something like [MapLibre](https://maplibre.org/maplibre-gl-js-docs/api/) from a front end application, a good place to start would be passing it a copy of the above style, **making sure to edit the urls to point to the correct places**.
-
-You can edit the output of `sequentially-generate-planet-mbtiles` by providing a customised process or config file through the config file. We also have built in support for targeting the open source OSM ['Bright'](https://github.com/lambdajack/sequentially-generate-planet-mbtiles/blob/master/configs/styles/sgpm-bright.json) style.
-
-### Some style considerations
-
-If making your own style or editing an existing one, note that `sequentially-generate-planet-mbtiles` by default will write text to the `name:latin` tag. If your maps are displayed, but missing text, check that your style is looking for `name:latin` and not something else (e.g. simply `name`).
-
-Pay attention to your fonts. The OSM Bright style makes use of Noto Sans variants (bold, italic & regular). If you are using tileserver-gl to serve your tiles, it only comes with the regular variant of Noto Sans (not the bold or the italic); therefore, it may look like text labels are missing since the style won't be able to find the fonts. You should therefore consider editing the style and changing all mentions of the font to use only the regular variant. Alternatively, you could ensure that all fonts necessary are present.
-
-## FAQ
-
-1. **How long will this take?** We are pleased to anounce that the new version 3 slicing algorithm is seen to be about twice as fast as the one used in version 2. An average 8core CPU/16 GB pc should take less than 24 hours (download speed often being the largest cause of variance).
-2. **Do I have to download the entire planet?** No! If you already have a pbf file of your own that you would like to generate and mbtiles file from, you can provide it as the pbfFile in the config (or with flags). Support is comming in the future for continent processing (meaning if you want 'Africa' for example, in the future you should be able to pass that as a flag and we will take care of the rest).
-3. **Would I use this if I have powerful hardware?** Maybe. Since the program essentially saves its progress as it goes, even if you have strong hardware, you are reducing the time taken to redo the process in the event of a crash or file corruption. Further, the RAM is what is really saved here so if you have say 32 cores and 64 GB RAM, you still would not be able to generate the entire planet by loading it into memory. Additionally, it just saves time configuring everything.
-4. **Why do I have to run part of the program with 'sudo' privileges?** Many docker installations require sudo to be executed. You may not have to execute the program with sudo.
-5. **Does 'low spec' mean I can run it on my toaster?** Maybe, but mostly not. But you can happily run it on you 4core CPU/4 GB RAM home pc without too much trouble. Just time.
-6. **Why would I use this over Planetiler?** Planetiler is a fantastic project, however it still requires over 32 GB RAM to complete the entire planet (0.5x the size of the planet pbf file).
-
-## Examples
-
-Use all defaults (download all required data and generate a planet.mbtiles file):
-
-```bash
-sudo ./sequentially-generate-planet-mbtiles--unix-amd64-v3.1.0
-```
-
-Providing a config.json:
-
-```bash
-sudo ./sequentially-generate-planet-mbtiles--unix-amd64-v3.1.0 -c /path/to/config.json
-```
-
-Use a specific source file, and send the output to a specific place. Target style to match sgpm-bright:
-
-```bash
-sudo ./sequentially-generate-planet-mbtiles--unix-amd64-v3.1.0 -p /path/to/planet-latest.osm.pbf -o /path/to/output/dir -tp sgpm-bright
-```
-
-## Acknowledgements
-
-Please take the time to thank the folks over at [tilemaker](https://github.com/systemed/tilemaker), [tippecanoe](https://github.com/mapbox/tippecanoe), [osmium](https://github.com/osmcode/libosmium) and [gdal](https://gdal.org/). They are the reason any of this is possible in the first place. It goes without saying, our thanks go out to [OpenStreetMap](https://www.openstreetmap.org/copyright).
 
 ## Attribution
 
 Please attribute openmaptiles, openstreemap contributors and tippecanoe if any data derived from this program is used in production.
+
 
 ## Licenses
 
@@ -181,15 +159,3 @@ Files generated by `sequentially-generate-planet-mbtiles` are subject to the lic
 
 `sequentially-generate-planet-mbtiles` is subject to the MIT [license](LICENSE).
 
-## Contributions
-
-All welcome! Feature request, pull request, bug reports/fixes etc - go for it.
-
-## Version 2 (old)
-
-See the version 2 [README](https://github.com/lambdajack/sequentially-generate-planet-mbtiles/blob/v2.2.0/README.md).
-
-### Currently working on:
-
-- v4.0.0 milestone - add automatic fetching of pbf files for continents to use instead of the planet.
-- v4.0.0 milestone - ability to download and merge osm updates to existing mbtiles.
