@@ -17,6 +17,7 @@ import (
 	"github.com/kuuleo/sequentially-generate-planet-mbtiles/internal/mbtiles"
 	"github.com/kuuleo/sequentially-generate-planet-mbtiles/internal/planet"
 	"github.com/kuuleo/sequentially-generate-planet-mbtiles/internal/system"
+	"github.com/kuuleo/sequentially-generate-planet-mbtiles/internal/update"
 )
 
 const (
@@ -64,6 +65,20 @@ func EntryPoint(df []byte) int {
 	if fl.stage {
 		lg.rep.Println("stage flag set; staging complete; exiting...")
 		os.Exit(exitOK)
+	}
+
+	// **Bring the PBF up to date BEFORE anything reads it.** Everything
+	// downstream -- slicing, linework, tilemaker -- consumes the source, so
+	// the diffs have to land first or the build is of yesterday's data with
+	// today's sequence number recorded against it.
+	//
+	// Exits early and deliberately when there is nothing to fetch, rather
+	// than rebuilding a region that has not changed.
+	if fl.updateRegion != "" {
+		if !applyRegionUpdates() {
+			lg.rep.Println("already up to date; nothing to rebuild")
+			return exitOK
+		}
 	}
 
 	if !cfg.MergeOnly {
@@ -183,9 +198,66 @@ func EntryPoint(df []byte) int {
 
 	system.SetUserOwner(final)
 
+	// **Splice last, and only when asked.** Everything above this line is
+	// the build exactly as it was: -si only says that this output is a
+	// REGION rather than a tileset in its own right, so merge it into the
+	// one already serving instead of leaving it to be copied by hand.
+	//
+	// Copying by hand is what we do today, and it is why dropping a Croatia
+	// build onto blip.im blanks the rest of the world.
+	if fl.spliceInto != "" {
+		update.Splice(final, fl.spliceInto, lg.err, lg.prog, lg.rep)
+		final = fl.spliceInto
+	}
+
 	endMessage(final)
 
 	return exitOK
+}
+
+// applyRegionUpdates fetches and applies the Geofabrik diffs between the
+// sequence our PBF was last brought to and the one published now. It reports
+// whether anything changed, so an unchanged region does not trigger a
+// pointless rebuild.
+//
+// The local sequence is recorded only AFTER osmium succeeds. An interrupted
+// update therefore retries the same range next time rather than skipping it,
+// which would leave a silent hole in the data.
+func applyRegionUpdates() bool {
+	remote, err := update.RemoteState(fl.updateRegion)
+	if err != nil {
+		lg.err.Fatalf("reading remote state for %s: %v", fl.updateRegion, err)
+	}
+
+	local, err := update.LocalState(cfg.PbfFile)
+	if err != nil {
+		// No sidecar yet. Record where we are and rebuild once, rather than
+		// guessing a start point and applying diffs the PBF already contains.
+		lg.rep.Printf("no recorded sequence for %s; adopting %d and rebuilding once\n",
+			filepath.Base(cfg.PbfFile), remote.Sequence)
+		if err := update.SetLocalState(cfg.PbfFile, remote); err != nil {
+			lg.err.Fatal(err)
+		}
+		return true
+	}
+
+	if local.Sequence >= remote.Sequence {
+		lg.rep.Printf("%s is at sequence %d, remote is %d\n",
+			filepath.Base(cfg.PbfFile), local.Sequence, remote.Sequence)
+		return false
+	}
+
+	changes := update.Fetch(fl.updateRegion, local.Sequence, remote.Sequence,
+		filepath.Join(pth.pbfDir, "changes"), lg.err, lg.prog, lg.rep)
+
+	update.Apply(cfg.PbfFile, changes, ct.osmium, lg.err, lg.prog, lg.rep)
+
+	if err := update.SetLocalState(cfg.PbfFile, remote); err != nil {
+		lg.err.Fatal(err)
+	}
+	lg.prog.Printf("UPDATE: %s advanced from sequence %d to %d\n",
+		filepath.Base(cfg.PbfFile), local.Sequence, remote.Sequence)
+	return true
 }
 
 func endMessage(out string) {

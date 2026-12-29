@@ -24,6 +24,14 @@ type flags struct {
 	skipSlicing      bool
 	mergeOnly        bool
 	skipDownload     bool
+
+	// Incremental update. updateRegion is a Geofabrik extract path --
+	// "north-america", "europe/croatia" -- the same one used to fetch the
+	// extract itself. spliceInto is an existing mbtiles the rebuilt region
+	// is merged into; without it the build writes its output as usual and
+	// nothing is spliced.
+	updateRegion string
+	spliceInto   string
 }
 
 var fl = &flags{}
@@ -76,6 +84,12 @@ func initFlags() {
 
 	flag.BoolVar(&fl.skipDownload, "sd", false, "")
 	flag.BoolVar(&fl.skipDownload, "skip-download", false, "")
+
+	flag.StringVar(&fl.updateRegion, "u", "", "")
+	flag.StringVar(&fl.updateRegion, "update", "", "")
+
+	flag.StringVar(&fl.spliceInto, "si", "", "")
+	flag.StringVar(&fl.spliceInto, "splice-into", "", "")
 
 	flag.Parse()
 }
@@ -242,6 +256,28 @@ Config Flags:
 
   -sd, --skip-download     Skips planet download. Must be set in conjunction
                            with -p, -ss or -mo.
+
+  -u,  --update            Bring the source .osm.pbf up to date before
+                           building, using the daily change files Geofabrik
+                           publishes for every extract. Takes the extract
+                           path, the same one used to download it:
+                           "north-america", "europe/croatia".
+
+                           The sequence reached is recorded in a sidecar
+                           beside the pbf, and only after osmium succeeds --
+                           so an interrupted update is retried rather than
+                           skipped. If nothing has changed the program says
+                           so and exits without rebuilding.
+
+  -si, --splice-into       Merge the finished tiles into an EXISTING
+                           mbtiles instead of leaving them standalone.
+                           Takes a path to that file.
+
+                           Use it when the build covers a region rather
+                           than the whole world: without it, serving a
+                           Croatia build means the rest of the planet goes
+                           blank. The merge replaces only the tiles the
+                           region covers and leaves every other tile alone.
 `
 		h += "\nExit Codes:\n"
 		h += fmt.Sprintf("    %d\t%s\n", exitOK, "OK")
