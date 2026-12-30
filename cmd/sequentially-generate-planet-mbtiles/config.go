@@ -130,18 +130,42 @@ func getRam() uint64 {
 
 		scanner := bufio.NewScanner(f)
 
+		// **MemAvailable, not MemTotal.** MemTotal is the size of the
+		// machine; MemAvailable is what this process can actually get. On a
+		// box reserving 15.4 GB as idle hugepages they differ by 36%, and
+		// since the slice target is MaxRamMb/15 every slice came out sized
+		// for a machine that much larger than the one it ran on. North
+		// America OOM-killed twice on 2026-12-29 for exactly this, and the
+		// diagnosis is in drifter/docs/why-builds-run-out-of-memory.md.
+		//
+		// MemTotal is kept as the fallback: MemAvailable is absent on
+		// kernels before 3.14, and a wrong-but-large number is better than
+		// refusing to run.
+		memAvailStr := ""
 		memTotalStr := ""
 
 		for scanner.Scan() {
-			if strings.HasPrefix(scanner.Text(), "MemTotal:") {
-				memTotalStr = regexp.MustCompile(`[0-9]+`).FindString(scanner.Text())
+			line := scanner.Text()
+			if strings.HasPrefix(line, "MemAvailable:") {
+				memAvailStr = regexp.MustCompile(`[0-9]+`).FindString(line)
+			} else if strings.HasPrefix(line, "MemTotal:") {
+				memTotalStr = regexp.MustCompile(`[0-9]+`).FindString(line)
 			}
 		}
 
-		memTotalKb, err = strconv.ParseUint(memTotalStr, 10, 64)
+		memSrc := "MemAvailable"
+		memStr := memAvailStr
+		if memStr == "" {
+			memSrc = "MemTotal (MemAvailable absent)"
+			memStr = memTotalStr
+		}
+
+		memTotalKb, err = strconv.ParseUint(memStr, 10, 64)
 		if err != nil {
-			log.Printf("Unable to parse MemTotal: %s", err)
+			log.Printf("Unable to parse %s: %s", memSrc, err)
 			memTotalKb = 4096 * 1024
+		} else {
+			log.Printf("usable ram: %d MB (from %s)", memTotalKb/1024, memSrc)
 		}
 	}
 
