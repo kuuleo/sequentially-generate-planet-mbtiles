@@ -3,3 +3,8 @@ data
 main
 bin
 .vscode
+# Per-machine preflight card. The Mac and the server carry different
+# files under this name; tracking it would make one overwrite the other.
+# Canonical copies: drifter/tools/preflight/
+preflight.sh
+.preflight-state
