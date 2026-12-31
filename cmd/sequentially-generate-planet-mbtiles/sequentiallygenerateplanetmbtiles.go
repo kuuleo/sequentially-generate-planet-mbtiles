@@ -261,6 +261,10 @@ func applyRegionUpdates() bool {
 }
 
 func endMessage(out string) {
+	self := "sequentially-generate-planet-mbtiles--unix-amd64-v3.1.0"
+	if exe, err := os.Executable(); err == nil {
+		self = filepath.Base(exe)
+	}
 	fmt.Printf(`
    __________________________________________________
   |                                                  |
@@ -270,56 +274,101 @@ func endMessage(out string) {
 
 PAYLOAD: %s
 
+Paths below are resolved for THIS machine where they differ. The big builds
+run on the server; a local run is the styling loop, on a small region.
+
 [ 1. DEPLOY IT ]
-    cp <payload> /home/blip/tiles-serve/planet.mbtiles
-    docker restart martin
+    server:  cp %s /home/blip/tiles-serve/planet.mbtiles
+             docker restart martin
+
+    local:   cp %s "$TILES"/planet.mbtiles
+             docker restart martin
+
+$TILES is whatever host directory martin mounts as /data -- on the server
+that is /home/blip/tiles-serve.
 
 [ 2. THE TILE SERVER ]
-Martin reads /home/blip/tiles-serve as /data, so adding a tileset needs no
-root: drop the .mbtiles in, add a line to the config, restart.
+Martin reads $TILES as /data, so adding a tileset needs no root: drop the
+.mbtiles in, add a line to the config, restart.
 
     config:  ~/.config/martin/martin.config.yaml   (bind-mounted to /etc)
     bounce:  docker restart martin
     fresh:   docker run -d --name martin --restart unless-stopped \
-               -p 3000:3000 -v /home/blip/tiles-serve:/data \
-               ghcr.io/maplibre/martin
+               -p 127.0.0.1:3000:3000 \
+               -v "$TILES":/data \
+               -v ~/.config/martin/martin.config.yaml:/etc/martin.config.yaml \
+               ghcr.io/maplibre/martin@sha256:7137cad2facf21ef4af6cbef051ce0553b717e8289fde57b50b50c5ac93275b7 \
+               --config /etc/martin.config.yaml
 
-Served at https://blip.im/<source-name> -- e.g. /planet, /roads, /graticule.
+Three parts of that are load-bearing. Without the config mount AND the
+--config flag martin starts and serves nothing. Bind 127.0.0.1, not 0.0.0.0:
+nginx proxies it on the server and nothing else should reach it. Pin the
+digest -- that one is martin 1.8.2, which is what blip.im runs; :latest
+resolves to 2.x now, so an unpinned pull silently splits the two machines.
+The digest is a manifest list, so it is native on amd64 and arm64 both.
+
+    server:  https://blip.im/<source-name>  -- e.g. /planet, /roads, /graticule
+    local:   http://localhost:3000/<source-name>
+
 A TileJSON of 0 layers means the metadata JSON is unparseable, not that the
 tiles are empty: tile-join writes a bare inf for infinite values and that
 is not valid JSON.
 
 [ 3. THE FRONTEND ]
-    /var/www/blip          repo github.com/kuuleo/www
+    /var/www/blip          repo github.com/kuuleo/www -- the checked-out tree
+                           IS the live site; push to production to deploy
     blip/index.html        reads ?style=, falls back to blip/style.json
     blip/sprite/           sprite.png + sprite.json, and @2x
     blip/fonts/            PBF glyph ranges
 
     live:  https://blip.im/
     test:  https://blip.im/?style=style-coast-b
+    local: serve blip/ on any port, and repoint the style's blip.im tile,
+           sprite and font URLs at localhost -- fonts included, or every
+           label silently disappears.
 
 [ 4. THE STYLE RULES LIVE IN TWO PLACES ]
 Which roads exist at a zoom, and what a shield is called, are decided in the
 LUA -- not the style. The style can only change how things look.
 
-    ~/.cache/sequentially-generate-planet-mbtiles/tilemaker/resources/
+    %s/tilemaker/resources/
         config-drifter.json    the -tc argument: layers, zooms, shapefiles
         process-drifter.lua    the -tp argument: OSM tags -> layers
 
+That directory is a CLONE, and it is only re-cloned when absent. If the
+branch or remote behind it changed, delete it -- an existing directory is
+skipped without checking where it came from. The same is true of the
+sequential-* docker images.
+
 [ 5. REBUILD FROM SCRATCH ]
+Shown for the server, where the big builds run. The resources path is the
+one printed in section 4, and on this machine the binary is
+
+    %s
+
     cd /home/blip/drifter-map-server/map-repos/kuuleo/sequentially-generate-planet-mbtiles && \
     rm -rf ./data/logs/* ./data/mbtiles/* ./data/out/* ./data/pbf/slices/* && \
     ./bin/sequentially-generate-planet-mbtiles--unix-amd64-v3.1.0 \
       -p ./data/pbf/britain-and-ireland-latest.osm.pbf \
       -w ./data \
-      -tc "$HOME/.cache/sequentially-generate-planet-mbtiles/tilemaker/resources/config-drifter.json" \
-      -tp "$HOME/.cache/sequentially-generate-planet-mbtiles/tilemaker/resources/process-drifter.lua" && \
+      -tc "%s/tilemaker/resources/config-drifter.json" \
+      -tp "%s/tilemaker/resources/process-drifter.lua" && \
     cp ./data/out/planet.mbtiles /home/blip/tiles-serve/planet.mbtiles && \
     docker restart martin
+
+Pass -tc and -tp every time. Without them the defaults are
+config-openmaptiles.json and process-openmaptiles.lua, which build a
+stock OpenMapTiles tileset: no shields, no multilingual names, and it
+looks like the style broke.
 
 Source data lives in ./data/coastline (water_polygons.shp for ocean areas,
 lines.shp for the coast itself) and ./data/landcover. moveOcean flattens
 coastline/ before the build, so nested subfolders will not be found.
+
+On a machine with no /proc/meminfo -- any Mac -- the RAM probe falls back to
+a fixed figure and prints a scare line about it. Pass -r to set the budget
+deliberately; the slice target is that figure over 15, and the observed
+peak is about 22x the slice.
 
 [ 6. DIAGNOSTICS ]
 The HUD top-left prints the style file, zoom, centre, and every layer
@@ -329,7 +378,7 @@ layer, source-layer, class, network and sprite id.
 A hard refresh is part of reading it: a cached index.html reports on a style
 it is not drawing.
 
-`, out)
+`, out, out, out, pth.temp, self, pth.temp, pth.temp)
 }
 
 func cfgCompare(lgInitStr string) {
