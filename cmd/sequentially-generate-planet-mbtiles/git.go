@@ -35,6 +35,11 @@ func cloneRepos() {
 		tilemaker: git.Repo{
 			Url: "https://github.com/kuuleo/tilemaker",
 			Dst: filepath.Join(pth.temp, "tilemaker"),
+			// The branch the tiles are actually built from. master carries
+			// the same commit today and will not tomorrow, and a re-clone
+			// that landed on master would quietly build a different profile
+			// than the one deployed.
+			Branch: "shields",
 		},
 		tippecanoe: git.Repo{
 			Url: "https://github.com/kuuleo/tippecanoe",
