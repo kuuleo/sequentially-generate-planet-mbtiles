@@ -24,22 +24,32 @@ func setupContainers(osmiumDf []byte) {
 			Name:       "sequential-gdal",
 			Dockerfile: filepath.Join(gh.gdal.Dst, "docker", "alpine-small", "Dockerfile"),
 			Context:    gh.gdal.Dst,
+			SourceDir:  gh.gdal.Dst,
 		}),
 		osmium: docker.New(docker.Container{
 			Name:       "sequential-osmium",
 			Dockerfile: setOsmiumDockerfile(osmiumDf),
 			// Context set to pth.temp/osmium since the docker file needs to pull in two separate repos, both in the same dir
 			Context: filepath.Join(pth.temp, "osmium"),
+			// No SourceDir for the same reason: two repos share this context,
+			// so there is no single commit to stamp the image with. It keeps
+			// the plain existence check.
 		}),
 		tilemaker: docker.New(docker.Container{
 			Name:       "sequential-tilemaker",
 			Dockerfile: filepath.Join(gh.tilemaker.Dst, "Dockerfile"),
 			Context:    gh.tilemaker.Dst,
+			SourceDir:  gh.tilemaker.Dst,
+			// tilemaker's Dockerfile declares this ARG and feeds it to
+			// -DTM_VERSION, so the binary's own --version reports the commit
+			// it was compiled from rather than "+nogit".
+			VersionArg: "TILEMAKER_BUILD_VERSION",
 		}),
 		tippecanoe: docker.New(docker.Container{
 			Name:       "sequential-tippecanoe",
 			Dockerfile: filepath.Join(gh.tippecanoe.Dst, "Dockerfile"),
 			Context:    gh.tippecanoe.Dst,
+			SourceDir:  gh.tippecanoe.Dst,
 		}),
 	}
 
