@@ -125,9 +125,30 @@ func EntryPoint(df []byte) int {
 						lg.err.Println("failed to continue previous progress; will attempt to continue from scratch... ", err)
 					}
 					if np != "" {
+						// Identify the source BEFORE cfg.PbfFile is repointed
+						// at the resume extract, or the guard below protects
+						// the wrong file. By inode rather than by name, so a
+						// relative -p, a symlink, or another spelling of the
+						// same path cannot slip past it.
+						sourceInfo, sourceErr := os.Stat(cfg.PbfFile)
+
 						cfg.PbfFile = np
 						filepath.Walk(pth.pbfDir, func(path string, info os.FileInfo, err error) error {
+							if err != nil || info == nil {
+								return err
+							}
 							if !info.IsDir() {
+								// This walk clears stale intermediates. The
+								// source pbf is only ever caught by it
+								// because it may happen to sit in the same
+								// directory, and a resume must never consume
+								// the input it is resuming: re-downloading 19
+								// GB is the cheapest version of that mistake
+								// and an unrepeatable extract is the worst.
+								if sourceErr == nil && os.SameFile(info, sourceInfo) {
+									log.Println("sparing the source pbf: ", path)
+									return nil
+								}
 								if !strings.Contains(path, "slices") && !strings.Contains(path, "resume") {
 									log.Println("removing dirty files: ", path)
 									return os.Remove(path)
@@ -349,7 +370,7 @@ one printed in section 4, and on this machine the binary is
     cd /home/blip/drifter-map-server/map-repos/kuuleo/sequentially-generate-planet-mbtiles && \
     rm -rf ./data/logs/* ./data/mbtiles/* ./data/out/* ./data/pbf/slices/* && \
     ./bin/sequentially-generate-planet-mbtiles--unix-amd64-v3.1.0 \
-      -p ./data/pbf/britain-and-ireland-latest.osm.pbf \
+      -p /home/blip/drifter-map-server/data/pbf/britain-and-ireland-latest.osm.pbf \
       -w ./data \
       -tc "%s/tilemaker/resources/config-drifter.json" \
       -tp "%s/tilemaker/resources/process-drifter.lua" && \
@@ -360,6 +381,12 @@ Pass -tc and -tp every time. Without them the defaults are
 config-openmaptiles.json and process-openmaptiles.lua, which build a
 stock OpenMapTiles tileset: no shields, no multilingual names, and it
 looks like the style broke.
+
+-p points OUTSIDE the working directory on purpose. The pbf library is
+/home/blip/drifter-map-server/data/pbf, shared by every run, and a source
+staged inside ./data/pbf is in reach of the resume path's cleanup -- which
+spares it by inode now, but there is no reason to stage a second 19 GB
+copy where it has to be spared at all.
 
 Source data lives in ./data/coastline (water_polygons.shp for ocean areas,
 lines.shp for the coast itself) and ./data/landcover. moveOcean flattens
